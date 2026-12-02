@@ -1,0 +1,717 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Research Star Map</title>
+<meta name="description" content="An interactive star sphere of research notes — drag to rotate, click a star to read.">
+<meta name="theme-color" content="#000000">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='black'/%3E%3Ccircle cx='16' cy='16' r='11' fill='none' stroke='%239ecbff' stroke-opacity='.55'/%3E%3Cellipse cx='16' cy='16' rx='5' ry='11' fill='none' stroke='%239ecbff' stroke-opacity='.35'/%3E%3Ccircle cx='20' cy='12' r='2.4' fill='%23ffcf7a'/%3E%3C/svg%3E">
+<style>
+:root{
+  --bg:#000;
+  --fg:#e9edf5;
+  --muted:#8b93a7;
+  --line:rgba(255,255,255,.11);
+  --panel:rgba(9,11,19,.80);
+  --accent:#9ecbff;
+  --radius:16px;
+  color-scheme: dark;
+}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--fg);overflow:hidden;
+  font:15px/1.65 ui-sans-serif,system-ui,-apple-system,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;
+  -webkit-font-smoothing:antialiased}
+#sky{position:fixed;inset:0;width:100%;height:100%;display:block;cursor:grab;touch-action:none;outline:none}
+#sky.dragging{cursor:grabbing}
+#sky.hovering{cursor:pointer}
+a{color:var(--accent);text-decoration:none}
+a:hover{text-decoration:underline}
+button{font:inherit;color:inherit}
+:focus-visible{outline:1px solid var(--accent);outline-offset:2px}
+
+.hud{position:fixed;z-index:2}
+#intro{top:28px;left:32px;max-width:min(420px,calc(100vw - 180px));pointer-events:none}
+#intro h1{margin:0;font-size:28px;font-weight:300;letter-spacing:.05em;line-height:1.2}
+#intro .handle{color:var(--muted);font-size:12px;letter-spacing:.14em;text-transform:uppercase;margin-top:6px}
+#intro p{margin:12px 0 0;color:#b4bccb;font-size:14px}
+#intro .links{display:flex;gap:16px;margin-top:10px;font-size:13px;flex-wrap:wrap;pointer-events:auto}
+
+#toolbar{top:26px;right:28px;display:flex;gap:8px}
+.chip{background:rgba(255,255,255,.04);border:1px solid var(--line);border-radius:999px;padding:6px 14px;
+  font-size:13px;cursor:pointer;-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px);transition:border-color .2s,background .2s}
+.chip:hover,.chip[aria-expanded="true"]{border-color:rgba(255,255,255,.3);background:rgba(255,255,255,.08)}
+
+#index{top:70px;right:28px;width:min(340px,calc(100vw - 32px));max-height:min(62vh,560px);overflow:auto;
+  background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);padding:10px 8px 12px;
+  -webkit-backdrop-filter:blur(18px);backdrop-filter:blur(18px)}
+#index h4{margin:12px 12px 4px;font-size:11px;font-weight:600;letter-spacing:.14em;text-transform:uppercase;color:var(--muted);display:flex;align-items:center;gap:8px}
+#index button{display:flex;justify-content:space-between;gap:12px;width:100%;background:none;border:0;border-radius:10px;
+  padding:7px 12px;text-align:left;cursor:pointer;font-size:14px}
+#index button:hover{background:rgba(255,255,255,.06)}
+#index button small{color:var(--muted);flex:none;font-variant-numeric:tabular-nums}
+
+#legend{left:32px;bottom:26px;display:flex;flex-direction:column;gap:2px;font-size:12px}
+#legend button{background:none;border:0;padding:3px 0;display:flex;align-items:center;gap:9px;cursor:pointer;color:var(--muted);text-align:left;letter-spacing:.04em}
+#legend button:hover{color:var(--fg)}
+.dot{width:7px;height:7px;border-radius:50%;flex:none;background:currentColor;box-shadow:0 0 10px currentColor}
+
+#focus{left:50%;bottom:26px;transform:translateX(-50%);font-size:13px;color:var(--muted);text-align:center;
+  white-space:nowrap;max-width:calc(100vw - 32px);overflow:hidden;text-overflow:ellipsis;transition:opacity .35s;pointer-events:none}
+#focus b{color:var(--fg);font-weight:500}
+#focus .aim{color:var(--accent)}
+body.panel-open #focus{opacity:0}
+
+#panel{position:fixed;z-index:3;top:16px;right:16px;bottom:16px;width:min(430px,calc(100vw - 32px));
+  background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);
+  -webkit-backdrop-filter:blur(20px) saturate(1.2);backdrop-filter:blur(20px) saturate(1.2);
+  transform:translateX(calc(100% + 40px));transition:transform .5s cubic-bezier(.2,.8,.2,1);
+  display:flex;flex-direction:column;overflow:hidden;box-shadow:0 20px 80px rgba(0,0,0,.6)}
+#panel.open{transform:none}
+#panel .scroll{flex:1;overflow:auto;padding:26px 28px 20px}
+#panel .meta{display:flex;align-items:center;gap:10px;font-size:12px;letter-spacing:.1em;color:var(--muted);text-transform:uppercase}
+#panel .cat{display:flex;align-items:center;gap:8px}
+#panel h2{margin:10px 34px 14px 0;font-size:22px;font-weight:500;line-height:1.35}
+#panel .glowbar{height:1px;margin:0 0 18px;background:linear-gradient(90deg,currentColor,transparent);opacity:.6}
+#panel p{margin:0 0 12px;color:#c8cfdc}
+#panel h3{margin:20px 0 8px;font-size:11px;font-weight:600;letter-spacing:.14em;text-transform:uppercase;color:var(--muted)}
+#panel ul{margin:0;padding-left:18px;color:#c8cfdc}
+#panel li{margin:4px 0}
+#panel li::marker{color:var(--muted)}
+#panel img{display:block;width:100%;border-radius:10px;margin:4px 0 16px;border:1px solid var(--line)}
+#panel .tags{display:flex;flex-wrap:wrap;gap:6px;margin-top:4px}
+#panel .tags span{font-size:12px;color:#b4bccb;border:1px solid var(--line);border-radius:999px;padding:2px 10px}
+#panel .plinks{display:flex;flex-direction:column;gap:6px;margin-top:4px;font-size:14px}
+#panel footer{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:12px 16px;border-top:1px solid var(--line);font-size:12px;color:var(--muted)}
+#panel footer button{background:none;border:1px solid transparent;border-radius:999px;padding:5px 12px;cursor:pointer;font-size:13px;color:#c8cfdc}
+#panel footer button:hover{border-color:var(--line);background:rgba(255,255,255,.05)}
+#panel .close{position:absolute;top:16px;right:16px;width:32px;height:32px;border-radius:50%;border:1px solid var(--line);
+  background:rgba(255,255,255,.03);cursor:pointer;font-size:18px;line-height:1;color:var(--muted)}
+#panel .close:hover{color:var(--fg);border-color:rgba(255,255,255,.3)}
+
+@media (max-width:680px){
+  #intro{top:18px;left:18px}
+  #intro h1{font-size:21px}
+  #intro p{display:none}
+  #toolbar{top:18px;right:16px}
+  #index{top:60px;right:16px}
+  #legend{display:none}
+  #focus{bottom:18px;font-size:12px}
+  #panel{top:auto;left:8px;right:8px;bottom:8px;width:auto;max-height:74vh;transform:translateY(calc(100% + 24px))}
+  #panel .scroll{padding:22px 20px 16px}
+}
+@media (prefers-reduced-motion:reduce){ #panel{transition:none} }
+</style>
+</head>
+<body>
+<canvas id="sky" tabindex="0" aria-label="Research star map: drag to rotate, click a star to open a record"></canvas>
+
+<header id="intro" class="hud">
+  <h1 id="name"></h1>
+  <div class="handle" id="handle"></div>
+  <p id="tagline"></p>
+  <div class="links" id="links"></div>
+</header>
+
+<div id="toolbar" class="hud">
+  <button class="chip" id="indexBtn" aria-expanded="false" aria-controls="index"></button>
+</div>
+<nav id="index" class="hud" hidden></nav>
+<div id="legend" class="hud"></div>
+<div id="focus" class="hud" aria-live="polite"></div>
+
+<aside id="panel" role="dialog" aria-labelledby="p-title" aria-hidden="true">
+  <div class="scroll" id="p-scroll">
+    <div class="meta"><span class="cat" id="p-cat"></span><span id="p-date"></span></div>
+    <h2 id="p-title"></h2>
+    <div class="glowbar" id="p-bar"></div>
+    <div id="p-body"></div>
+  </div>
+  <footer>
+    <button id="prev"></button>
+    <span id="p-count"></span>
+    <button id="next"></button>
+  </footer>
+  <button class="close" id="close" aria-label="Close">×</button>
+</aside>
+
+<noscript><p style="position:fixed;inset:auto 0 40% 0;text-align:center;color:#8b93a7">This star map needs JavaScript.</p></noscript>
+
+<script src="research.js"></script>
+<script>
+(() => {
+'use strict';
+
+/* ---------------- config ---------------- */
+const RAW = window.STARMAP_CONFIG || {};
+const UI = Object.assign({
+  hint: 'Drag to rotate · scroll to zoom · click a star to open a note',
+  index: 'All notes',
+  prev: '← Previous',
+  next: 'Next →',
+  aim: '◎ In focus',
+  open: 'click or press Enter',
+  highlights: 'Highlights',
+  tags: 'Tags',
+  links: 'Links',
+  empty: 'No notes yet — add your first star in research.js.'
+}, RAW.ui || {});
+const CFG = Object.assign({ name: 'Your Name', handle: '', tagline: '', links: [], categories: {} }, RAW);
+const PALETTE = ['#ffcf7a', '#8ec5ff', '#c9a6ff', '#7ef0c5', '#ff9fb2', '#f3ee9b', '#9ff0ff'];
+const REDUCED = matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+/* ---------------- math ---------------- */
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const smooth = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
+const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+const norm = v => { const l = Math.hypot(v[0], v[1], v[2]) || 1; return [v[0] / l, v[1] / l, v[2] / l]; };
+const fromLatLon = (lat, lon) => [Math.cos(lat) * Math.sin(lon), Math.sin(lat), Math.cos(lat) * Math.cos(lon)];
+function slerp(a, b, t) {
+  const w = Math.acos(clamp(dot(a, b), -1, 1));
+  if (w < 1e-4) return a.slice();
+  const s = Math.sin(w), k1 = Math.sin((1 - t) * w) / s, k2 = Math.sin(t * w) / s;
+  return [a[0] * k1 + b[0] * k2, a[1] * k1 + b[1] * k2, a[2] * k1 + b[2] * k2];
+}
+// quaternions [w,x,y,z]
+const qMul = (a, b) => [
+  a[0] * b[0] - a[1] * b[1] - a[2] * b[2] - a[3] * b[3],
+  a[0] * b[1] + a[1] * b[0] + a[2] * b[3] - a[3] * b[2],
+  a[0] * b[2] - a[1] * b[3] + a[2] * b[0] + a[3] * b[1],
+  a[0] * b[3] + a[1] * b[2] - a[2] * b[1] + a[3] * b[0]];
+const qAxis = (x, y, z, ang) => { const s = Math.sin(ang / 2); return [Math.cos(ang / 2), x * s, y * s, z * s]; };
+const qNorm = q => { const l = Math.hypot(q[0], q[1], q[2], q[3]) || 1; return [q[0] / l, q[1] / l, q[2] / l, q[3] / l]; };
+function qToMat(q) {
+  const [w, x, y, z] = q;
+  return [1 - 2 * (y * y + z * z), 2 * (x * y - w * z), 2 * (x * z + w * y),
+          2 * (x * y + w * z), 1 - 2 * (x * x + z * z), 2 * (y * z - w * x),
+          2 * (x * z - w * y), 2 * (y * z + w * x), 1 - 2 * (x * x + y * y)];
+}
+function hash(str) { let h = 2166136261; for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 16777619); } return h >>> 0; }
+function rng(seed) { return () => { seed = (seed + 0x6D2B79F5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
+function hexA(hex, a) {
+  let h = String(hex).replace('#', '');
+  if (h.length === 3) h = h.split('').map(c => c + c).join('');
+  const n = parseInt(h, 16) || 0xffffff;
+  return `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},${a})`;
+}
+function safeUrl(u) {
+  if (!u) return null;
+  try { const x = new URL(u, location.href); return /^(https?:|mailto:|file:)$/.test(x.protocol) ? x.href : null; } catch { return null; }
+}
+
+/* ---------------- data ---------------- */
+const records = (window.RESEARCH || [])
+  .filter(r => r && r.title)
+  .map(r => Object.assign({}, r, {
+    id: String(r.id || ('r' + hash(r.title + (r.date || '')).toString(36))),
+    category: r.category || 'Other'
+  }))
+  .sort((a, b) => String(a.date || '').localeCompare(String(b.date || '')));
+
+const catNames = [...new Set(records.map(r => r.category))];
+const cats = new Map(catNames.map((name, i) => {
+  const c = CFG.categories[name] || {};
+  return [name, { name, label: c.label || name, color: c.color || PALETTE[i % PALETTE.length], items: [] }];
+}));
+records.forEach(r => cats.get(r.category).items.push(r));
+
+// Place stars: each category gets a region of the sphere; records cluster around it.
+const K = Math.max(1, catNames.length);
+catNames.forEach((name, i) => {
+  const cat = cats.get(name);
+  const lat = K === 1 ? 0.1 : (i % 2 ? -0.38 : 0.34) + (i % 3 - 1) * 0.08;
+  cat.center = fromLatLon(lat, (i / K) * Math.PI * 2 + 0.35);
+  const up = Math.abs(cat.center[1]) > 0.95 ? [1, 0, 0] : [0, 1, 0];
+  const t1 = norm(cross(up, cat.center)), t2 = cross(cat.center, t1);
+  const spread = Math.min(0.8, 0.26 + 0.08 * Math.sqrt(cat.items.length));
+  cat.items.forEach(r => {
+    if (Number.isFinite(r.lat) && Number.isFinite(r.lon)) {
+      r.v = fromLatLon(r.lat * Math.PI / 180, r.lon * Math.PI / 180); r.fixed = true; return;
+    }
+    const rand = rng(hash(r.id));
+    const a = (rand() - 0.5) * 2 * spread, b = (rand() - 0.5) * 2 * spread * 0.8;
+    r.v = norm([cat.center[0] + t1[0] * a + t2[0] * b, cat.center[1] + t1[1] * a + t2[1] * b, cat.center[2] + t1[2] * a + t2[2] * b]);
+  });
+});
+// Relax so no two stars overlap.
+const MIN_COS = Math.cos(0.27);
+for (let it = 0; it < 60; it++) {
+  let movedAny = false;
+  for (let i = 0; i < records.length; i++) for (let j = i + 1; j < records.length; j++) {
+    const a = records[i], b = records[j];
+    if (dot(a.v, b.v) <= MIN_COS) continue;
+    movedAny = true;
+    const d = [a.v[0] - b.v[0], a.v[1] - b.v[1], a.v[2] - b.v[2]].map(x => x * 0.25 + (x === 0 ? 0.01 : 0));
+    if (!a.fixed) a.v = norm([a.v[0] + d[0], a.v[1] + d[1], a.v[2] + d[2]]);
+    if (!b.fixed) b.v = norm([b.v[0] - d[0], b.v[1] - d[1], b.v[2] - d[2]]);
+  }
+  if (!movedAny) break;
+}
+records.forEach((r, i) => { r.index = i; r.phase = (hash(r.id) % 1000) / 159; r.color = cats.get(r.category).color; });
+
+// Constellation lines: link each category's records in date order, as great-circle arcs.
+const links = [];
+cats.forEach(cat => {
+  for (let i = 1; i < cat.items.length; i++) {
+    const a = cat.items[i - 1].v, b = cat.items[i].v, pts = [];
+    for (let s = 0; s <= 16; s++) pts.push(slerp(a, b, s / 16));
+    links.push({ color: cat.color, pts });
+  }
+});
+
+/* ---------------- static star field ---------------- */
+const R0 = rng(20261202);
+const DUST_COLORS = ['#ffffff', '#cfe0ff', '#ffe7c2'];
+const dust = Array.from({ length: 1700 }, () => {
+  const z = R0() * 2 - 1, ph = R0() * Math.PI * 2, s = Math.sqrt(1 - z * z);
+  return { v: [s * Math.cos(ph), z, s * Math.sin(ph)], size: 0.45 + Math.pow(R0(), 7) * 2.1,
+    a: 0.22 + Math.pow(R0(), 2.5) * 0.78, c: R0() < 0.72 ? 0 : (R0() < 0.5 ? 1 : 2), tw: 0.6 + R0() * 2.2, ph: R0() * 6.283 };
+});
+const far = Array.from({ length: 280 }, () => ({ x: R0(), y: R0(), size: 0.4 + Math.pow(R0(), 5) * 1.3, a: 0.08 + R0() * 0.35, tw: 0.3 + R0() * 1.5, ph: R0() * 6.283 }));
+const grid = [];
+for (let m = 0; m < 12; m++) { // meridians
+  const lon = m * Math.PI / 6, pts = [];
+  for (let k = 0; k <= 48; k++) pts.push(fromLatLon(-Math.PI / 2 + k * Math.PI / 48, lon));
+  grid.push({ pts, strong: false });
+}
+for (const latDeg of [-60, -30, 0, 30, 60]) { // parallels
+  const lat = latDeg * Math.PI / 180, pts = [];
+  for (let k = 0; k <= 96; k++) pts.push(fromLatLon(lat, k * Math.PI / 48));
+  grid.push({ pts, strong: latDeg === 0 });
+}
+const glowCache = new Map();
+function glow(hex) {
+  if (glowCache.has(hex)) return glowCache.get(hex);
+  const c = document.createElement('canvas'); c.width = c.height = 128;
+  const g = c.getContext('2d'), gr = g.createRadialGradient(64, 64, 0, 64, 64, 64);
+  gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(0.1, hexA(hex, 0.95));
+  gr.addColorStop(0.3, hexA(hex, 0.32)); gr.addColorStop(0.6, hexA(hex, 0.07)); gr.addColorStop(1, hexA(hex, 0));
+  g.fillStyle = gr; g.fillRect(0, 0, 128, 128); glowCache.set(hex, c); return c;
+}
+
+/* ---------------- DOM ---------------- */
+const $ = id => document.getElementById(id);
+const el = (tag, props = {}, kids = []) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
+const canvas = $('sky'), ctx = canvas.getContext('2d');
+const panel = $('panel'), indexNav = $('index'), indexBtn = $('indexBtn'), focusEl = $('focus');
+
+$('name').textContent = CFG.name;
+$('handle').textContent = CFG.handle;
+$('tagline').textContent = CFG.tagline;
+(CFG.links || []).forEach(l => { const u = safeUrl(l.url); if (u) $('links').append(el('a', { href: u, textContent: l.label, target: '_blank', rel: 'noopener' })); });
+indexBtn.textContent = `☰ ${UI.index} · ${records.length}`;
+$('prev').textContent = UI.prev; $('next').textContent = UI.next;
+document.title = `${CFG.name} · Research Star Map`;
+
+cats.forEach(cat => {
+  const b = el('button', { type: 'button' }, [el('span', { className: 'dot' }), `${cat.label}  ·  ${cat.items.length}`]);
+  b.querySelector('.dot').style.color = cat.color;
+  b.addEventListener('click', () => flyTo(cat.center));
+  $('legend').append(b);
+
+  const h = el('h4', {}, [el('span', { className: 'dot' }), cat.label]);
+  h.querySelector('.dot').style.color = cat.color;
+  indexNav.append(h);
+  cat.items.forEach(r => {
+    const item = el('button', { type: 'button' }, [el('span', { textContent: r.title }), el('small', { textContent: r.date || '' })]);
+    item.addEventListener('click', () => { toggleIndex(false); openRecord(r); });
+    indexNav.append(item);
+  });
+});
+
+function toggleIndex(show = indexNav.hidden) {
+  indexNav.hidden = !show; indexBtn.setAttribute('aria-expanded', String(show));
+}
+indexBtn.addEventListener('click', () => toggleIndex());
+
+/* ---------------- state ---------------- */
+let q = qNorm(qMul(qAxis(1, 0, 0, 0.32), qAxis(0, 1, 0, -0.35)));
+let vel = { x: 0, y: 0 };
+let zoom = 1, zoomTarget = 1;
+let flyTarget = null;
+let hovered = null, selected = null, focused = null;
+let lastInteract = -1e9;
+let W = 0, H = 0, R = 1, cx = 0, cy = 0, cxCur = null, cyCur = null, shrink = 1;
+const D = 3.2; // camera distance in sphere radii
+
+function resize() {
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  W = innerWidth; H = innerHeight;
+  canvas.width = Math.round(W * dpr); canvas.height = Math.round(H * dpr);
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+}
+addEventListener('resize', resize); resize();
+
+function flyTo(v) { flyTarget = v; vel.x = vel.y = 0; lastInteract = performance.now(); }
+
+/* ---------------- panel ---------------- */
+function openRecord(r, fly = true) {
+  selected = r;
+  const cat = cats.get(r.category);
+  const catEl = $('p-cat');
+  catEl.replaceChildren(el('span', { className: 'dot' }), cat.label);
+  catEl.style.color = cat.color;
+  $('p-date').textContent = r.date || '';
+  $('p-title').textContent = r.title;
+  $('p-bar').style.color = cat.color;
+
+  const body = [];
+  const img = safeUrl(r.image);
+  if (img) body.push(el('img', { src: img, alt: r.imageAlt || '', loading: 'lazy' }));
+  String(r.summary || '').split(/\n\s*\n/).map(s => s.trim()).filter(Boolean)
+    .forEach(p => body.push(el('p', { textContent: p })));
+  if (Array.isArray(r.highlights) && r.highlights.length) {
+    body.push(el('h3', { textContent: UI.highlights }), el('ul', {}, r.highlights.map(h => el('li', { textContent: h }))));
+  }
+  if (Array.isArray(r.tags) && r.tags.length) {
+    body.push(el('h3', { textContent: UI.tags }), el('div', { className: 'tags' }, r.tags.map(t => el('span', { textContent: t }))));
+  }
+  const ls = (r.links || []).map(l => [safeUrl(l.url), l.label || l.url]).filter(([u]) => u);
+  if (ls.length) {
+    body.push(el('h3', { textContent: UI.links }), el('div', { className: 'plinks' },
+      ls.map(([u, label]) => el('a', { href: u, textContent: '↗ ' + label, target: '_blank', rel: 'noopener' }))));
+  }
+  $('p-body').replaceChildren(...body);
+  $('p-count').textContent = `${r.index + 1} / ${records.length}`;
+  $('p-scroll').scrollTop = 0;
+  panel.classList.add('open'); panel.setAttribute('aria-hidden', 'false');
+  document.body.classList.add('panel-open');
+  try { history.replaceState(null, '', '#' + encodeURIComponent(r.id)); } catch {}
+  if (fly) flyTo(r.v);
+}
+function closePanel() {
+  if (!selected) return;
+  selected = null;
+  panel.classList.remove('open'); panel.setAttribute('aria-hidden', 'true');
+  document.body.classList.remove('panel-open');
+  try { history.replaceState(null, '', location.pathname + location.search); } catch {}
+  canvas.focus({ preventScroll: true });
+}
+function step(d) {
+  if (!records.length) return;
+  const i = selected ? (selected.index + d + records.length) % records.length : 0;
+  openRecord(records[i]);
+}
+$('close').addEventListener('click', closePanel);
+$('prev').addEventListener('click', () => step(-1));
+$('next').addEventListener('click', () => step(1));
+
+/* ---------------- input ---------------- */
+const pointers = new Map();
+let drag = null, pinch = null;
+const rotateBy = (dx, dy) => { q = qNorm(qMul(qAxis(0, 1, 0, dx), qMul(qAxis(1, 0, 0, dy), q))); };
+
+function pick(x, y) {
+  let best = null, bestD = Infinity;
+  for (const r of records) {
+    if (!r.p || r.p.z < 0.02) continue;
+    const d = Math.hypot(r.p.x - x, r.p.y - y);
+    if (d < Math.max(16, 14 * r.p.s) && d < bestD) { best = r; bestD = d; }
+  }
+  return best;
+}
+
+canvas.addEventListener('pointerdown', e => {
+  canvas.setPointerCapture(e.pointerId);
+  pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  lastInteract = performance.now();
+  if (pointers.size === 1) {
+    drag = { x0: e.clientX, y0: e.clientY, x: e.clientX, y: e.clientY, t: performance.now(), moved: false };
+    vel.x = vel.y = 0; flyTarget = null;
+    canvas.classList.add('dragging');
+    toggleIndex(false);
+  } else if (pointers.size === 2) {
+    const [a, b] = [...pointers.values()];
+    pinch = { d: Math.hypot(a.x - b.x, a.y - b.y), z: zoomTarget };
+    if (drag) drag.moved = true;
+  }
+});
+canvas.addEventListener('pointermove', e => {
+  if (pointers.has(e.pointerId)) pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  if (pinch && pointers.size >= 2) {
+    const [a, b] = [...pointers.values()];
+    zoomTarget = clamp(pinch.z * Math.hypot(a.x - b.x, a.y - b.y) / pinch.d, 0.6, 2.2);
+    return;
+  }
+  if (drag && pointers.size === 1) {
+    const now = performance.now(), dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+    if (Math.hypot(e.clientX - drag.x0, e.clientY - drag.y0) > 5) drag.moved = true;
+    const k = 1 / R;
+    rotateBy(dx * k, dy * k);
+    const dt = Math.max(0.008, (now - drag.t) / 1000);
+    vel.x = vel.x * 0.4 + (dx * k / dt) * 0.6; vel.y = vel.y * 0.4 + (dy * k / dt) * 0.6;
+    drag.x = e.clientX; drag.y = e.clientY; drag.t = now;
+    lastInteract = now;
+    return;
+  }
+  if (e.pointerType === 'mouse') {
+    hovered = pick(e.clientX, e.clientY);
+    canvas.classList.toggle('hovering', !!hovered);
+  }
+});
+function endPointer(e) {
+  pointers.delete(e.pointerId);
+  if (pointers.size < 2) pinch = null;
+  if (pointers.size > 0 || !drag) return;
+  if (!drag.moved) {
+    vel.x = vel.y = 0;
+    const hit = pick(e.clientX, e.clientY);
+    if (hit) openRecord(hit); else closePanel();
+  } else if (performance.now() - drag.t > 90) { vel.x = vel.y = 0; }
+  drag = null;
+  canvas.classList.remove('dragging');
+  lastInteract = performance.now();
+}
+canvas.addEventListener('pointerup', endPointer);
+canvas.addEventListener('pointercancel', endPointer);
+canvas.addEventListener('pointerleave', () => { if (!drag) { hovered = null; canvas.classList.remove('hovering'); } });
+canvas.addEventListener('wheel', e => {
+  e.preventDefault();
+  zoomTarget = clamp(zoomTarget * Math.exp(-e.deltaY * 0.0012), 0.6, 2.2);
+  lastInteract = performance.now();
+}, { passive: false });
+
+addEventListener('keydown', e => {
+  if (e.target.closest && e.target.closest('input,textarea')) return;
+  const kick = 1.6;
+  switch (e.key) {
+    case 'Escape': if (!indexNav.hidden) toggleIndex(false); else closePanel(); break;
+    case 'Enter': if (!selected && focused && (e.target === canvas || e.target === document.body)) { openRecord(focused); e.preventDefault(); } break;
+    case 'ArrowLeft': if (selected) step(-1); else vel.x -= kick; break;
+    case 'ArrowRight': if (selected) step(1); else vel.x += kick; break;
+    case 'ArrowUp': vel.y -= kick; break;
+    case 'ArrowDown': vel.y += kick; break;
+    case '+': case '=': zoomTarget = clamp(zoomTarget * 1.15, 0.6, 2.2); break;
+    case '-': zoomTarget = clamp(zoomTarget / 1.15, 0.6, 2.2); break;
+    default: return;
+  }
+  lastInteract = performance.now();
+});
+document.addEventListener('pointerdown', e => {
+  if (!indexNav.hidden && !indexNav.contains(e.target) && e.target !== indexBtn) toggleIndex(false);
+});
+
+/* ---------------- focus readout ---------------- */
+let focusShown;
+function updateFocusText() {
+  if (focusShown === focused) return;
+  focusShown = focused;
+  if (!records.length) focusEl.textContent = UI.empty;
+  else if (focused) focusEl.replaceChildren(el('span', { className: 'aim', textContent: UI.aim + '  ' }), el('b', { textContent: focused.title }), `  ·  ${UI.open}`);
+  else focusEl.textContent = UI.hint;
+}
+
+/* ---------------- render ---------------- */
+const FONT = 'ui-sans-serif,system-ui,-apple-system,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif';
+let prevT = performance.now();
+
+function frame(t) {
+  const dt = Math.min(0.05, (t - prevT) / 1000); prevT = t;
+
+  // ----- motion -----
+  if (flyTarget) {
+    const M = qToMat(q), v = flyTarget;
+    const p = [M[0] * v[0] + M[1] * v[1] + M[2] * v[2], M[3] * v[0] + M[4] * v[1] + M[5] * v[2], M[6] * v[0] + M[7] * v[1] + M[8] * v[2]];
+    const ang = Math.acos(clamp(p[2], -1, 1));
+    if (ang < 0.002) flyTarget = null;
+    else {
+      let ax = [p[1], -p[0], 0]; const l = Math.hypot(ax[0], ax[1]);
+      ax = l < 1e-6 ? [0, 1, 0] : [ax[0] / l, ax[1] / l, 0];
+      const s = REDUCED ? ang : ang * (1 - Math.exp(-dt * 5.5));
+      q = qNorm(qMul(qAxis(ax[0], ax[1], ax[2], s), q));
+    }
+  } else if (!drag) {
+    if (Math.abs(vel.x) + Math.abs(vel.y) > 1e-4) {
+      rotateBy(vel.x * dt, vel.y * dt);
+      const decay = Math.exp(-dt * 2.6); vel.x *= decay; vel.y *= decay;
+    }
+    if (!REDUCED && !selected && t - lastInteract > 2500) {
+      const ramp = smooth(2500, 5000, t - lastInteract);
+      q = qNorm(qMul(q, qAxis(0, 1, 0, 0.05 * ramp * dt))); // spin about the sphere's own pole
+    }
+  }
+  zoom += (zoomTarget - zoom) * (1 - Math.exp(-dt * 9));
+
+  // ----- layout -----
+  const wide = W > 960;
+  const cxTarget = selected && wide ? (W - 460) / 2 : W / 2;
+  cxCur = cxCur === null ? cxTarget : cxCur + (cxTarget - cxCur) * (1 - Math.exp(-dt * 5));
+  const cyTarget = selected && W <= 680 ? H * 0.27 : H / 2 + (W < 680 ? 10 : 0); // phone: lift above the bottom sheet
+  cyCur = cyCur === null ? cyTarget : cyCur + (cyTarget - cyCur) * (1 - Math.exp(-dt * 5));
+  cx = cxCur; cy = cyCur;
+  shrink += ((!selected ? 1 : wide ? 0.86 : W <= 680 ? 0.72 : 1) - shrink) * (1 - Math.exp(-dt * 5));
+  R = Math.min(W * (wide ? 0.36 : 0.42), H * 0.36) * zoom * shrink;
+  const F = R * D, Rs = R * D / Math.sqrt(D * D - 1);
+  const M = qToMat(q);
+  const m0 = M[0], m1 = M[1], m2 = M[2], m3 = M[3], m4 = M[4], m5 = M[5], m6 = M[6], m7 = M[7], m8 = M[8];
+  const proj = v => {
+    const x = m0 * v[0] + m1 * v[1] + m2 * v[2], y = m3 * v[0] + m4 * v[1] + m5 * v[2], z = m6 * v[0] + m7 * v[1] + m8 * v[2];
+    const s = F / (D - z);
+    return { x: cx + x * s, y: cy - y * s, z, s: s / R };
+  };
+
+  // ----- background -----
+  ctx.globalCompositeOperation = 'source-over';
+  ctx.globalAlpha = 1;
+  ctx.fillStyle = '#000'; ctx.fillRect(0, 0, W, H);
+  const ts = t / 1000;
+  ctx.fillStyle = '#fff';
+  for (const s of far) {
+    ctx.globalAlpha = s.a * (0.65 + 0.35 * Math.sin(ts * s.tw + s.ph));
+    ctx.fillRect(s.x * W, s.y * H, s.size, s.size);
+  }
+  ctx.globalAlpha = 1;
+  const halo = ctx.createRadialGradient(cx, cy, Rs * 0.6, cx, cy, Rs * 1.6);
+  halo.addColorStop(0, 'rgba(60,100,200,0.06)'); halo.addColorStop(0.55, 'rgba(60,100,200,0.035)'); halo.addColorStop(1, 'rgba(60,100,200,0)');
+  ctx.fillStyle = halo; ctx.beginPath(); ctx.arc(cx, cy, Rs * 1.6, 0, Math.PI * 2); ctx.fill();
+
+  // ----- grid -----
+  const drawGrid = front => {
+    ctx.lineWidth = 1;
+    for (const g of grid) {
+      ctx.beginPath();
+      let prev = null;
+      for (const v of g.pts) {
+        const p = proj(v);
+        if (prev && ((prev.z + p.z) > 0) === front) { ctx.moveTo(prev.x, prev.y); ctx.lineTo(p.x, p.y); }
+        prev = p;
+      }
+      ctx.strokeStyle = front ? (g.strong ? 'rgba(158,203,255,0.16)' : 'rgba(158,203,255,0.075)')
+                              : (g.strong ? 'rgba(158,203,255,0.05)' : 'rgba(158,203,255,0.025)');
+      ctx.stroke();
+    }
+  };
+
+  // ----- dust -----
+  const dustP = new Float32Array(dust.length * 3);
+  dust.forEach((d, i) => { const p = proj(d.v); dustP[i * 3] = p.x; dustP[i * 3 + 1] = p.y; dustP[i * 3 + 2] = p.z; });
+  const drawDust = front => {
+    for (let c = 0; c < 3; c++) {
+      ctx.fillStyle = DUST_COLORS[c];
+      for (let i = 0; i < dust.length; i++) {
+        const d = dust[i]; if (d.c !== c) continue;
+        const z = dustP[i * 3 + 2]; if ((z >= 0) !== front) continue;
+        const depth = front ? 0.45 + 0.55 * z : 0.2 * (1 + z * 0.6);
+        ctx.globalAlpha = d.a * depth * (0.72 + 0.28 * Math.sin(ts * d.tw + d.ph));
+        const sz = d.size * (0.75 + 0.35 * (z + 1) / 2) * Math.sqrt(zoom);
+        ctx.fillRect(dustP[i * 3] - sz / 2, dustP[i * 3 + 1] - sz / 2, sz, sz);
+      }
+    }
+    ctx.globalAlpha = 1;
+  };
+
+  // ----- constellation lines -----
+  const drawLinks = front => {
+    ctx.lineWidth = 1;
+    for (const l of links) {
+      ctx.beginPath();
+      let prev = null;
+      for (const v of l.pts) {
+        const p = proj(v);
+        if (prev && ((prev.z + p.z) > 0) === front) { ctx.moveTo(prev.x, prev.y); ctx.lineTo(p.x, p.y); }
+        prev = p;
+      }
+      ctx.strokeStyle = hexA(l.color, front ? 0.32 : 0.07);
+      ctx.stroke();
+    }
+  };
+
+  // ----- research stars -----
+  records.forEach(r => { r.p = proj(r.v); });
+  const drawStars = front => {
+    ctx.globalCompositeOperation = 'lighter';
+    for (const r of records) {
+      const p = r.p; if ((p.z >= 0) !== front) continue;
+      const hot = r === hovered || r === selected || r === focused;
+      const pulse = 1 + 0.09 * Math.sin(ts * 1.7 + r.phase);
+      const a = front ? 0.55 + 0.45 * p.z : 0.06 + 0.16 * (1 + p.z);
+      const sz = (30 + (r.size || 0) * 6) * p.s * pulse * (r === selected ? 1.7 : hot ? 1.35 : 1) * Math.sqrt(zoom);
+      ctx.globalAlpha = a;
+      ctx.drawImage(glow(r.color), p.x - sz / 2, p.y - sz / 2, sz, sz);
+      if (front && hot) { // diffraction spikes
+        const L = sz * 0.9;
+        ctx.strokeStyle = hexA(r.color, 0.5 * a); ctx.lineWidth = 1;
+        ctx.beginPath(); ctx.moveTo(p.x - L, p.y); ctx.lineTo(p.x + L, p.y); ctx.moveTo(p.x, p.y - L); ctx.lineTo(p.x, p.y + L); ctx.stroke();
+      }
+    }
+    ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = 1;
+  };
+
+  drawGrid(false); drawLinks(false); drawDust(false); drawStars(false);
+  // rim of the sphere
+  const rim = ctx.createRadialGradient(cx, cy, Rs * 0.92, cx, cy, Rs * 1.12);
+  rim.addColorStop(0, 'rgba(120,170,255,0)'); rim.addColorStop(0.42, 'rgba(120,170,255,0.08)'); rim.addColorStop(1, 'rgba(120,170,255,0)');
+  ctx.fillStyle = rim; ctx.beginPath(); ctx.arc(cx, cy, Rs * 1.12, 0, Math.PI * 2); ctx.fill();
+  ctx.strokeStyle = 'rgba(170,205,255,0.13)'; ctx.lineWidth = 1;
+  ctx.beginPath(); ctx.arc(cx, cy, Rs, 0, Math.PI * 2); ctx.stroke();
+  drawGrid(true); drawLinks(true); drawDust(true); drawStars(true);
+
+  // ----- focus: the star closest to the front -----
+  let best = null;
+  for (const r of records) if (r.p.z > 0.94 && (!best || r.p.z > best.p.z)) best = r;
+  focused = best;
+  if (focused && focused !== selected) {
+    const p = focused.p, rr = 22 * Math.sqrt(zoom), rot = ts * 0.6;
+    ctx.strokeStyle = 'rgba(200,225,255,0.55)'; ctx.lineWidth = 1;
+    for (let k = 0; k < 4; k++) {
+      const a0 = rot + k * Math.PI / 2 + 0.25;
+      ctx.beginPath(); ctx.arc(p.x, p.y, rr, a0, a0 + Math.PI / 2 - 0.5); ctx.stroke();
+    }
+  }
+  if (selected && selected.p.z > 0) {
+    const p = selected.p, rr = 26 * Math.sqrt(zoom) * (1 + 0.04 * Math.sin(ts * 2));
+    ctx.strokeStyle = hexA(selected.color, 0.7); ctx.lineWidth = 1.2;
+    ctx.beginPath(); ctx.arc(p.x, p.y, rr, 0, Math.PI * 2); ctx.stroke();
+  }
+
+  // ----- labels (hot stars first; skip any label that would overlap one already placed) -----
+  ctx.textBaseline = 'middle';
+  const cand = [];
+  for (const r of records) {
+    const p = r.p;
+    const hot = r === hovered || r === selected || r === focused;
+    let a = hot ? 1 : smooth(0.45, 0.85, p.z) * 0.85;
+    if (p.z < 0.05) a = 0;
+    if (a < 0.02) continue;
+    cand.push({ r, p, hot, a });
+  }
+  cand.sort((u, v) => (v.hot - u.hot) || (v.p.z - u.p.z));
+  const placed = [];
+  const hits = (x, y, w, h) => placed.some(b => x < b.x + b.w && x + w > b.x && y < b.y + b.h && y + h > b.y);
+  ctx.shadowColor = 'rgba(0,0,0,0.9)'; ctx.shadowBlur = 6;
+  for (const { r, p, hot, a } of cand) {
+    const off = 12 + 8 * p.s;
+    const title = r.title.length > 26 ? r.title.slice(0, 25) + '…' : r.title;
+    const sub = `${r.date || ''}  ${cats.get(r.category).label}`.trim();
+    const titleFont = `${hot ? 600 : 500} ${hot ? 13 : 12}px ${FONT}`, subFont = `400 11px ${FONT}`;
+    ctx.font = titleFont; const w1 = ctx.measureText(title).width;
+    ctx.font = subFont; const w2 = ctx.measureText(sub).width;
+    const w = Math.max(w1, w2) + 4, h = 34;
+    let x = p.x + off;                        // prefer right of the star …
+    if (hits(x, p.y - 17, w, h) || x + w > W - 8) x = p.x - off - w; // … else try the left side
+    if (x < 8) x = Math.min(p.x + off, W - 8 - w);
+    if (hits(x, p.y - 17, w, h) && !hot) continue;   // still blocked: hide this one
+    placed.push({ x, y: p.y - 17, w, h });
+    ctx.font = titleFont; ctx.fillStyle = `rgba(236,240,248,${a})`;
+    ctx.fillText(title, x, p.y - 7);
+    ctx.font = subFont; ctx.fillStyle = hexA(r.color, a * 0.85);
+    ctx.fillText(sub, x, p.y + 9);
+  }
+  ctx.shadowBlur = 0;
+
+  updateFocusText();
+  requestAnimationFrame(frame);
+}
+
+/* ---------------- start ---------------- */
+const fromHash = decodeURIComponent(location.hash.slice(1));
+const initial = records.find(r => r.id === fromHash);
+if (initial) openRecord(initial);
+else if (records.length) flyTarget = null;
+updateFocusText();
+requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>
