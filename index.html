@@ -302,7 +302,7 @@ $('tagline').textContent = CFG.tagline;
 (CFG.links || []).forEach(l => { const u = safeUrl(l.url); if (u) $('links').append(el('a', { href: u, textContent: l.label, target: '_blank', rel: 'noopener' })); });
 indexBtn.textContent = `☰ ${UI.index} · ${records.length}`;
 $('prev').textContent = UI.prev; $('next').textContent = UI.next;
-document.title = `${CFG.name} · Research Star Map`;
+document.title = /star map/i.test(CFG.name) ? CFG.name : `${CFG.name} · Research Star Map`;
 
 cats.forEach(cat => {
   const b = el('button', { type: 'button' }, [el('span', { className: 'dot' }), `${cat.label}  ·  ${cat.items.length}`]);
